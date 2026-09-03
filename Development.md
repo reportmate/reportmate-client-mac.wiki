@@ -1,0 +1,116 @@
+# Development
+
+Getting the package building and running on your own Mac.
+
+## Setup
+
+```
+git clone https://github.com/reportmate/reportmate-client-mac.git
+```
+
+```
+cd reportmate-client-mac && brew install osquery bash
+```
+
+`osquery` is optional for compiling but necessary for realistic collection.
+Homebrew's `bash` is required by `build.sh`.
+
+## Build and test
+
+```
+swift build
+```
+
+```
+swift test
+```
+
+```
+swift build --configuration release
+```
+
+The test target is `ReportMateLoggingTests`, covering the rolling log file and
+the launchd capture trimmer. There is no test coverage of the module processors;
+they are exercised by running the binary against a real machine.
+
+## Running locally
+
+The collector needs root, and the modules read real system state, so there is no
+useful unprivileged mode.
+
+```
+sudo .build/release/managedreportsrunner --run-module system -vv
+```
+
+Collect without transmitting while you are iterating, then read the cache:
+
+```
+sudo .build/release/managedreportsrunner --collect-only -vvv
+```
+
+`-vvv` prints the entire payload to the console between
+`=== COLLECTED DATA PAYLOAD ===` markers, which is usually faster than digging
+through the cache directory.
+
+Point a dev build at a dev API without touching system preferences:
+
+```
+sudo REPORTMATE_API_URL="https://reportmate.example.com" REPORTMATE_PASSPHRASE="dev" .build/release/managedreportsrunner --run-modules inventory,system
+```
+
+Install a local build over the top for end-to-end testing:
+
+```
+sudo ./build.sh --sign --install
+```
+
+## Technology constraints
+
+The repo's `CLAUDE.md` sets a hard rule: **no Python**. Data collection is
+Swift, osquery, the macadmins osquery extension, and bash. Use `jq` for JSON
+processing in shell fallbacks, called through `BashService`. A legacy
+`PythonService` exists in history and must not be extended or used.
+
+## Adding a module
+
+1. Add a processor under `Sources/DataCollection/Modules/`, subclassing
+   `BaseModuleProcessor` and implementing `collectData()`.
+2. Use `executeWithFallback(osquery:bash:)` so the module still reports on a Mac
+   without osquery. Return a `BaseModuleData(moduleId:data:)`, or a `Codable`
+   model that will be encoded to a dictionary.
+3. Register the name in `createProcessor(for:config:usageService:)` in
+   `Sources/ReportMateClient.swift`. An unregistered name logs
+   `Unknown module: <name>` and is skipped.
+4. Add a matching slot to `UnifiedDevicePayload` in
+   `Sources/Models/DeviceModels.swift`, or the module's data will not reach the
+   API.
+5. Add it to the default `EnabledModules` in `ReportMateConfiguration`, and to
+   the appropriate LaunchDaemon's `--run-modules` list in `build.sh`.
+
+Keep the output shape aligned with the Windows client where the dashboard reads
+both — the payload deliberately mirrors `reportmate-client-win`.
+
+## Code style tools
+
+```
+make format
+```
+
+```
+make lint
+```
+
+Both are no-ops with a message if `swift-format` or `swiftlint` is not
+installed.
+
+## Worktrees
+
+Development worktrees belong **inside** the repo at `./.worktrees/<name>`, never
+as sibling directories. `/.worktrees/` is gitignored.
+
+## What CI checks
+
+A push or PR to `main` touching `Sources/`, `Package.swift`, `build.sh` or the
+CI workflow runs a release compile on `macos-14`. It does not run the tests and
+does not package. Tagging triggers the release workflow, which builds and
+publishes an unsigned pkg — see [[Building and Releasing]].
