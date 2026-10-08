@@ -9,7 +9,7 @@ Everything lives under `/Library/Managed Reports/logs`.
 | `reportmate.log` | `managedreportsrunner` | Rolled on the first write of a new local day; 30 rolled files kept |
 | `reportmate-appusage.log` | `reportmate-appusage` | Same rules |
 | `reportmate-postflight.log` | The Munki postflight wrapper and ReportMate's postflight script | Same rules, implemented in shell |
-| `launchd-com.github.reportmate.<label>.log` | launchd, capturing each daemon's stdout and stderr | Not rotated; truncated at the next client start if over 1 MiB |
+| `launchd-<label>.log` (for example `launchd-com.github.reportmate.hourly.log`) | launchd, capturing each daemon's stdout and stderr | Not rotated; truncated at the next client start if over 1 MiB |
 
 The privileged helper writes no file. It logs to the unified log under the
 subsystem `com.github.reportmate.helper`, category `xpc`, including every

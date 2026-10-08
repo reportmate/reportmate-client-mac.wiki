@@ -29,6 +29,9 @@ URL; the client appends `/api/v1/events` itself.
 
 ```
 sudo defaults write /Library/Preferences/com.github.reportmate ApiUrl -string "https://reportmate.example.com"
+```
+
+```
 sudo defaults write /Library/Preferences/com.github.reportmate Passphrase -string "your-client-passphrase"
 ```
 

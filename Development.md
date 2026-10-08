@@ -9,13 +9,27 @@ git clone https://github.com/reportmate/reportmate-client-mac.git
 ```
 
 ```
-cd reportmate-client-mac && brew install osquery bash
+cd reportmate-client-mac
+```
+
+```
+brew install osquery bash
 ```
 
 `osquery` is optional for compiling but necessary for realistic collection.
 Homebrew's `bash` is required by `build.sh`.
 
 ## Build and test
+
+A fresh clone does not compile with plain `swift build`: the collector calls
+`ModuleVersions`, which lives in `Sources/Generated/ModuleVersions.swift`, and
+that directory is gitignored. Run `build.sh` once without packaging. It
+generates the file from git history and leaves a placeholder behind when it
+exits, so later `swift build` and `swift test` runs work.
+
+```
+./build.sh --skip-pkg --skip-zip --skip-dmg
+```
 
 ```
 swift build

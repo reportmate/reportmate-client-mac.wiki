@@ -29,8 +29,9 @@ key (`displays` or `printers`), so use `peripherals` and `hardware` directly. Th
 payload envelope also carries a `profiles` slot for parity with the Windows
 client; installed profiles are reported inside `management`.
 
-Every module prints per-query progress at `-vv` (`query <name> status=…`), and
-the query names below are the ones that appear there.
+At `-vv` every module except `inventory` prints one progress line per step, in
+the form `[03/15] [████░░░░░░░░░░░░░░░░] 20% uptime`, and the step names below
+are the ones that appear there.
 
 The examples below are hand-authored illustrations of the shape, not captured
 output. Fields are omitted where a Mac would not report them.
@@ -252,7 +253,7 @@ Interfaces, addressing, DNS, Wi-Fi and VPN, plus a measured throughput test.
 **Sources.** osquery `interface_addresses` joined to `interface_details`, and
 the macadmins extension's `network_quality` and `wifi_network` tables. Shell
 collection uses `ifconfig`, `networksetup`, `scutil`, the CoreWLAN-backed
-`airport` data and `system_profiler SPAirPortDataType`.
+`airport` data, `system_profiler SPAirPortDataType` and `networkQuality -s`.
 
 Seven steps: `network_interfaces`, `hostname_info`, `network_quality`,
 `wifi_network`, `vpn_connections`, `saved_wifi` and `dns_config`. An osquery
@@ -260,7 +261,10 @@ failure in the interface step does not sink the module: the system fallback
 still yields the interface list, Wi-Fi typing and the active address.
 
 The network-quality step measures actual throughput and takes 20–30 seconds; it
-runs on every collection of this module. If the current SSID is unreadable
+runs on every collection of this module. When `networkQuality -s` is the source,
+throughput values are the Mbps figures it prints, kept as strings, and `rating`
+is the lower of the two responsiveness ratings. On a Mac without the
+`networkQuality` tool the object is `{"error": "Not Available (macOS 12+ required)"}`. If the current SSID is unreadable
 because Location Services is off, the client substitutes the first known network
 and marks it with a `note`.
 
@@ -307,7 +311,14 @@ differ from it.
       "channel": "44",
       "rssi": -52
     },
-    "networkQuality": { "downloadMbps": 412.6, "uploadMbps": 88.1 },
+    "networkQuality": {
+      "dl_throughput": "412.6",
+      "ul_throughput": "88.1",
+      "dl_rating": "High",
+      "ul_rating": "Medium",
+      "idle_latency": "21.4",
+      "rating": "Medium"
+    },
     "vpnConnections": [],
     "listeningPorts": [],
     "arpCache": [],
@@ -653,15 +664,13 @@ keychain labels against an "MDM" substring is not used: it picks up dead
 certificates from previous enrolments and cannot match identities named by bare
 GUID at all.
 
-Every one of the nine steps is isolated. A step that throws records an entry in
-`_collection_errors` and returns a safe default rather than sinking the module —
+Each of the nine steps (`mdm_status`, `mdm_info`, `mdm_certificate`,
+`ade_config`, `device_ids`, `remote_mgmt`, `profiles`, `managed_policies` and
+`managed_logs`) is isolated. A step that throws records `{step, error}` in
+`_collection_errors` and returns an empty default rather than sinking the module —
 a management payload that never arrives leaves the server showing the device's
 previous record, so a re-enrolled Mac would report its old MDM provider
 indefinitely.
-
-Every one of the nine steps (`mdm_status`, `mdm_info`, `mdm_certificate`,
-`ade_config`, `device_ids`, `remote_mgmt`, `profiles`, `managed_policies` and
-`managed_logs`) is isolated, as described above.
 
 **Log survey.** `logs` is a file-system survey of the management-tool log
 roots, in the same shape the Windows client sends under `management.logs`:

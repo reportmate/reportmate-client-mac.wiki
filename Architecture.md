@@ -61,8 +61,8 @@ Sources/
    device id is `DeviceId` when set, otherwise a stable UUID derived by SHA-256
    from the serial.
 7. Derive events (below) and assemble a `UnifiedDevicePayload`.
-8. Write the payload and the per-module files to a new timestamped cache
-   directory. A `--hello` check-in is not cached.
+8. Write the payload to a new timestamped cache directory. A `--hello`
+   check-in is not cached.
 9. Unless `--collect-only`, POST it, retrying transient failures (below). On
    success, confirm the app-usage sessions so the watcher can retire them.
 
@@ -172,8 +172,11 @@ Three kinds of event are generated alongside the module data.
 ## Caching
 
 `CacheService` writes to `/Library/Managed Reports/cache`. Each run creates a
-`YYYY-MM-DD-HHmmss` directory holding `event.json` plus one file per module, and
-the 24 most recent directories are kept — without the prune the cache grows
+`YYYY-MM-DD-HHmmss` directory holding `event.json` plus a `<module>.json` copy
+for each of `hardware`, `system`, `security`, `network`, `applications`,
+`management`, `inventory`, `installs` and `identity` (and `displays` or
+`printers` when requested by alias). `peripherals` data is only in
+`event.json`. The 24 most recent directories are kept — without the prune the cache grows
 without bound. `--transmit-only` re-sends the newest `event.json`.
 
 `last_collection.timestamp`, `previous_os_version.json`,

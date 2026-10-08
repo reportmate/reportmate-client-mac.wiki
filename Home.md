@@ -3,7 +3,8 @@
 `reportmate-client-mac` is the macOS endpoint agent for ReportMate. It is a
 native Swift 6 package that collects device telemetry — hardware, system,
 security, network, identity, applications, managed installs, MDM state and
-peripherals — and POSTs it as a single JSON payload to the ReportMate API.
+peripherals — and POSTs it as a single JSON payload to `/api/v1/events` on the
+[ReportMate API](https://github.com/reportmate/reportmate-api/wiki).
 
 Data comes from osquery (with the macadmins osquery extension) wherever a table
 exists, and from `system_profiler`, `ioreg`, `dscl`, `profiles`, `mdmclient` and
@@ -49,14 +50,14 @@ page.
 
 ## Other ReportMate repos
 
-| Repo | What it is |
+| Repo wiki | What it is |
 |---|---|
-| [reportmate-api](https://github.com/reportmate/reportmate-api) | FastAPI ingest + query backend |
-| [reportmate-app-web](https://github.com/reportmate/reportmate-app-web) | Next.js dashboard |
-| [reportmate-client-win](https://github.com/reportmate/reportmate-client-win) | Windows agent (C# / .NET) |
-| [reportmate-cli](https://github.com/reportmate/reportmate-cli) | Cross-platform admin CLI |
-| [reportmate-mcp](https://github.com/reportmate/reportmate-mcp) | MCP server exposing the fleet to AI agents |
-| [terraform-azurerm-reportmate](https://github.com/reportmate/terraform-azurerm-reportmate) | Azure deployment module |
-| [terraform-aws-reportmate](https://github.com/reportmate/terraform-aws-reportmate) | AWS deployment module |
-| [selfhosted-docker-reportmate](https://github.com/reportmate/selfhosted-docker-reportmate) | Docker Compose stack + Packer appliance |
-| [reportmate-website](https://github.com/reportmate/reportmate-website) | Marketing site, reportmate.app |
+| [reportmate-api](https://github.com/reportmate/reportmate-api/wiki) | FastAPI ingest + query backend |
+| [reportmate-app-web](https://github.com/reportmate/reportmate-app-web/wiki) | Next.js dashboard |
+| [reportmate-client-win](https://github.com/reportmate/reportmate-client-win/wiki) | Windows agent (C# / .NET) |
+| [reportmate-cli](https://github.com/reportmate/reportmate-cli/wiki) | Cross-platform admin CLI |
+| [reportmate-mcp](https://github.com/reportmate/reportmate-mcp/wiki) | MCP server exposing the fleet to AI agents |
+| [terraform-azurerm-reportmate](https://github.com/reportmate/terraform-azurerm-reportmate/wiki) | Azure deployment module |
+| [terraform-aws-reportmate](https://github.com/reportmate/terraform-aws-reportmate/wiki) | AWS deployment module |
+| [selfhosted-docker-reportmate](https://github.com/reportmate/selfhosted-docker-reportmate/wiki) | Docker Compose stack + Packer appliance |
+| [reportmate-website](https://github.com/reportmate/reportmate-website/wiki) | Marketing site, reportmate.app |

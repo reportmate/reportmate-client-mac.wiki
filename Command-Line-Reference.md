@@ -98,7 +98,7 @@ inspect or debug.
 | `-v`, `--verbose` | off | Debug logging to file and console |
 | `-q`, `--quiet` | off | Warnings only |
 | `--db-path <path>` | `/Library/Managed Reports/appusage.sqlite` | Database location |
-| `--foreground` | off | Run in the foreground |
+| `--foreground` | off | Accepted but has no effect; the watcher always runs in the foreground |
 | `--stats` | off | Print total, active and pending-transmission session counts, then exit |
 | `--version` | | Print version |
 
