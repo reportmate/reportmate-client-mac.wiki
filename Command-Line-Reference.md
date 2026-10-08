@@ -17,9 +17,10 @@ With no flags it runs every module in `EnabledModules` and transmits.
 | Flag | Type | Effect |
 |---|---|---|
 | `-v`, `--verbose` | repeatable | Raise verbosity. See the level table below |
-| `--force` | flag | Accepted and echoed in the run header. The installs daemon passes it; it has no other effect in the collection path |
+| `--force` | flag | Accepted and echoed in the run header. The installs daemon and the postinstall pass it; the runner always collects the modules it is asked for, so it has no other effect |
 | `--collect-only` | flag | Collect and cache, do not transmit |
 | `--transmit-only` | flag | Do not collect; re-send the newest cached `event.json` |
+| `--hello` | flag | Send a check-in carrying only the device envelope (serial, device id, client version, platform, plus computer name, model, OS version and architecture under `metadata.additional`) and a `Device checked in` event, then exit. No module runs, and the check-in is not cached, so `--transmit-only` still re-sends the last real collection |
 | `--run-module <name>` | option | Run exactly one module |
 | `--run-modules <a,b,c>` | option | Run a comma-separated list, in the order given |
 | `--device-id <id>` | option | Override `DeviceId` |
@@ -31,7 +32,9 @@ With no flags it runs every module in `EnabledModules` and transmits.
 | `--version` | flag | Print the build version |
 | `--help` | flag | Usage |
 
-`--run-module` wins over `--run-modules` when both are given.
+`--hello` wins over both module flags, and `--run-module` wins over
+`--run-modules` when both are given. `--test`, `--info`, `--build` and
+`--transmit-only` are checked before any collection, in that order.
 
 ### Verbosity
 
@@ -58,6 +61,12 @@ Collect everything without sending it anywhere, then inspect the cache.
 
 ```
 sudo managedreportsrunner --collect-only
+```
+
+Make a device appear in the dashboard without waiting for a collection.
+
+```
+sudo managedreportsrunner --hello
 ```
 
 Re-send the last payload after an outage.

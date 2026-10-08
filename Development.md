@@ -29,9 +29,16 @@ swift test
 swift build --configuration release
 ```
 
-The test target is `ReportMateLoggingTests`, covering the rolling log file and
-the launchd capture trimmer. There is no test coverage of the module processors;
-they are exercised by running the binary against a real machine.
+Three test targets run under `swift test`:
+
+| Target | Covers |
+|---|---|
+| `ReportMateTests` | Configuration precedence, EDID decoding, DNS-correlated address inventory, osquery binary resolution, the process launch guard, and transmission retry |
+| `ReportMateXPCTests` | `HelperPolicy` (client requirement, allowed arguments, writable keys, trusted paths) and log-line level classification |
+| `ReportMateLoggingTests` | The rolling log file and the launchd capture trimmer |
+
+The module processors as a whole are exercised by running the binary against a
+real machine.
 
 ## Running locally
 
@@ -52,24 +59,31 @@ sudo .build/release/managedreportsrunner --collect-only -vvv
 `=== COLLECTED DATA PAYLOAD ===` markers, which is usually faster than digging
 through the cache directory.
 
-Point a dev build at a dev API without touching system preferences:
+Point a dev build at a dev API. Environment variables rank below the system
+plist and any profile, so this only takes effect where neither sets the key:
 
 ```
 sudo REPORTMATE_API_URL="https://reportmate.example.com" REPORTMATE_PASSPHRASE="dev" .build/release/managedreportsrunner --run-modules inventory,system
 ```
 
-Install a local build over the top for end-to-end testing:
+For a one-off override that beats everything, use `--api-url` instead.
 
 ```
-sudo ./build.sh --sign --install
+sudo .build/release/managedreportsrunner --api-url "https://reportmate.example.com" --run-modules inventory,system
+```
+
+Install a local build over the top for end-to-end testing. `build.sh` calls
+`sudo installer` itself and needs a signing identity in `.env`:
+
+```
+./build.sh --sign --install
 ```
 
 ## Technology constraints
 
-The repo's `CLAUDE.md` sets a hard rule: **no Python**. Data collection is
+The repo's `AGENTS.md` sets a hard rule: **no Python**. Data collection is
 Swift, osquery, the macadmins osquery extension, and bash. Use `jq` for JSON
-processing in shell fallbacks, called through `BashService`. A legacy
-`PythonService` exists in history and must not be extended or used.
+processing in shell fallbacks, called through `BashService`.
 
 ## Adding a module
 
@@ -84,8 +98,10 @@ processing in shell fallbacks, called through `BashService`. A legacy
 4. Add a matching slot to `UnifiedDevicePayload` in
    `Sources/Models/DeviceModels.swift`, or the module's data will not reach the
    API.
-5. Add it to the default `EnabledModules` in `ReportMateConfiguration`, and to
-   the appropriate LaunchDaemon's `--run-modules` list in `build.sh`.
+5. Add it to the default `EnabledModules` in `ReportMateConfiguration`, to the
+   appropriate LaunchDaemon's `--run-modules` list in `build.sh`, to the
+   `MODULE_FILES` map in `build.sh` so it gets a per-module version, and to
+   `ModuleDefinition` so the GUI lists it.
 
 Keep the output shape aligned with the Windows client where the dashboard reads
 both — the payload deliberately mirrors `reportmate-client-win`.
@@ -110,7 +126,8 @@ as sibling directories. `/.worktrees/` is gitignored.
 
 ## What CI checks
 
-A push or PR to `main` touching `Sources/`, `Package.swift`, `build.sh` or the
-CI workflow runs a release compile on `macos-14`. It does not run the tests and
-does not package. Tagging triggers the release workflow, which builds and
-publishes an unsigned pkg — see [[Building and Releasing]].
+A push or PR to `main` touching `Sources/`, `Tests/`, `Package.swift`,
+`build.sh` or the CI workflow runs a release compile on `macos-26` with Xcode 26,
+compiles the app icon, and runs `swift test`. It does not package. Tagging
+triggers the release workflow, which builds and publishes an unsigned pkg; see
+[[Building and Releasing]].

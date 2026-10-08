@@ -19,12 +19,18 @@ shell commands directly.
 | `identity` | `IdentityModuleProcessor` | |
 | `installs` | `InstallsModuleProcessor` | |
 | `peripherals` | `PeripheralsModuleProcessor` | |
-| `displays` | `PeripheralsModuleProcessor` | Alias; displays and printers were folded into peripherals |
-| `printers` | `PeripheralsModuleProcessor` | Alias |
+| `displays` | `PeripheralsModuleProcessor` | Alias for peripherals |
+| `printers` | `PeripheralsModuleProcessor` | Alias for peripherals |
 
-Anything else logs `Unknown module: <name>` and is skipped. The payload envelope
-also carries `profiles`, `displays` and `printers` slots for parity with the
-Windows client, but no macOS processor populates them under those names.
+Anything else logs `Unknown module: <name>` and is skipped. Printers are
+collected inside `peripherals`, and displays inside `hardware`. Requesting an
+alias runs the peripherals processor and sends its output under the alias's own
+key (`displays` or `printers`), so use `peripherals` and `hardware` directly. The
+payload envelope also carries a `profiles` slot for parity with the Windows
+client; installed profiles are reported inside `management`.
+
+Every module prints per-query progress at `-vv` (`query <name> status=…`), and
+the query names below are the ones that appear there.
 
 The examples below are hand-authored illustrations of the shape, not captured
 output. Fields are omitted where a Mac would not report them.
@@ -47,10 +53,10 @@ script's `IFS`-split can append later CSV columns to it.
 ```json
 {
   "inventory": {
-    "deviceName": "MB-0001",
-    "serialNumber": "MB-0001",
+    "deviceName": "mac-0001",
+    "serialNumber": "SERIAL123",
     "assetTag": "AST-4471",
-    "uuid": "5B7C2E90-3A44-4F18-9C6D-2E8B0A17D355",
+    "uuid": "00000000-0000-0000-0000-000000000001",
     "location": "Building A",
     "owner": "helpdesk",
     "department": "Design",
@@ -69,6 +75,11 @@ script's `IFS`-split can append later CSV columns to it.
 
 Operating system, uptime, kernel, launchd jobs, update state and the macOS
 extension surfaces.
+
+Fifteen steps: `os_info`, `system_details`, `uptime`, `kernel_info`,
+`launch_items`, `launchd_services`, `software_updates`, `pending_updates`,
+`install_history`, `system_config`, `environment`, `login_items`,
+`system_extensions`, `kernel_extensions` and `privileged_helpers`.
 
 **Sources.** osquery `os_version`, `system_info`, `uptime`, `kernel_info`,
 `launchd`, `system_extensions`, `kernel_extensions`, `package_receipts`, and the
@@ -91,7 +102,7 @@ Reboot and OS-update detection read this module's output — see [[Architecture]
       "arch": "arm64"
     },
     "systemDetails": {
-      "computerName": "MB-0001",
+      "computerName": "mac-0001",
       "bootTime": "2026-01-14T07:41:03Z",
       "timeZone": "UTC"
     },
@@ -128,9 +139,24 @@ Model, chip, memory, storage, displays, battery, radios and thermals.
 for `SPHardwareDataType`, `SPMemoryDataType`, `SPStorageDataType`,
 `SPNVMeDataType`, `SPDisplaysDataType`, `SPPowerDataType`, `SPAirPortDataType`
 and `SPBluetoothDataType`; `ioreg` for the platform serial, the marketing
-product name and display `DisplayAttributes` (including EDID serials);
-`sysctl` for the Apple Silicon core split and NPU detection; `diskutil` and
-`tmutil` for volume details; `du` for the deep storage walk.
+product name and display EDIDs; `sysctl` for the Apple Silicon core split and
+NPU detection; `diskutil` and `tmutil` for volume details; `du` for the deep
+storage walk. Apple Silicon performance and efficiency core counts come from the
+last two fields of `system_profiler`'s `number_processors` (`proc 14:10:4` is
+total, performance, efficiency).
+
+**Displays.** Displays come from `system_profiler SPDisplaysDataType`, joined per
+connector to the raw EDID that the IO registry keeps on the
+`IOPortTransportState` (Apple Silicon) and `IODisplayConnect` (Intel) nodes. The
+join is on vendor id, product id and the EDID header serial. The serial reported
+is the human-readable one from the EDID's `0xFF` descriptor, and is `null`, not
+`"0"`, when the panel does not carry one. Those registry nodes persist when
+`system_profiler` lists nothing, as on a desktop Mac at the login window with no
+console user, so displays are then reported from the EDID alone (name,
+vendor, product and resolution, including DisplayID extension blocks). The EDID
+path reports no manufacture year or week, because no single year offset agrees
+with what `system_profiler` and Windows report across vendors;
+`system_profiler` rows keep their own date.
 
 Model names are resolved to a marketing name where possible ("Mac mini (2024)")
 with the raw `Mac16,11`-style identifier kept alongside. `manufacturer` is
@@ -144,9 +170,10 @@ directory-level walk of the root volume runs:
 |---|---|
 | `quick` | Drive totals only; a previous deep analysis is reused from cache if present |
 | `deep` | Always run the directory walk, then update the cache |
-| `auto` | Run the walk only when the cache is missing or expired |
+| `auto` | Run the walk only when the cache is missing or older than 24 hours |
 
-The hourly daemon runs `quick`; the daily daemon runs `deep`. When no cache
+The cache is `/Library/Managed Reports/cache/storage_analysis.json`. The hourly
+daemon and the post-install run use `quick`; the daily daemon runs `deep`. When no cache
 exists and the walk did not run, the drive carries
 `"storageAnalysisEnabled": false`.
 
@@ -227,17 +254,33 @@ the macadmins extension's `network_quality` and `wifi_network` tables. Shell
 collection uses `ifconfig`, `networksetup`, `scutil`, the CoreWLAN-backed
 `airport` data and `system_profiler SPAirPortDataType`.
 
+Seven steps: `network_interfaces`, `hostname_info`, `network_quality`,
+`wifi_network`, `vpn_connections`, `saved_wifi` and `dns_config`. An osquery
+failure in the interface step does not sink the module: the system fallback
+still yields the interface list, Wi-Fi typing and the active address.
+
 The network-quality step measures actual throughput and takes 20–30 seconds; it
 runs on every collection of this module. If the current SSID is unreadable
 because Location Services is off, the client substitutes the first known network
 and marks it with a `note`.
 
+**Addresses.** `localIpAddresses` lists every usable address on the Mac's
+current interfaces, IPv4 first. `hostnameAddresses` lists what DNS returns for
+the Mac's hostname, local hostname, `<local hostname>.local` and the process
+host name. `managementAddress` is the first DNS-resolved address that is also
+on a local interface, or `null` when none agree. It is the address to reach
+the Mac by for management; the default-route address in `activeConnection` can
+differ from it.
+
 ```json
 {
   "network": {
-    "hostname": "MB-0001",
-    "localHostname": "MB-0001",
-    "sharingName": "MB-0001",
+    "hostname": "mac-0001",
+    "localHostname": "mac-0001",
+    "sharingName": "mac-0001",
+    "localIpAddresses": ["10.0.12.44", "fe80::1c2b:3d4e:5f60:7182"],
+    "hostnameAddresses": ["10.0.12.44"],
+    "managementAddress": "10.0.12.44",
     "interfaces": [
       {
         "name": "en0",
@@ -277,7 +320,12 @@ and marks it with a `note`.
 
 ## security
 
-Twenty-two independent posture probes.
+Twenty-two independent posture probes: `sip_status`, `gatekeeper`, `firewall`,
+`filevault`, `xprotect`, `ssh_status`, `secure_boot`, `firmware_password`,
+`root_user`, `mrt_status`, `secure_enclave`, `activation_lock`,
+`filevault_users`, `secure_token`, `bootstrap_token`, `authdb`,
+`unpatched_cves`, `security_release`, `remote_management`, `certificates`,
+`endpoint_security` and `edr_products`.
 
 **Sources.** `csrutil`, `spctl`, `fdesetup`, `socketfilterfw`, `nvram`,
 `systemsetup`, `system_profiler`, `dscl`, `security` and `launchctl` for the
@@ -285,6 +333,10 @@ shell probes; osquery `xprotect_entries`; and the macadmins extension's
 `sofa_unpatched_cves`, `sofa_security_release_info`, `filevault_users` and
 `authdb` tables. The SOFA tables fetch the SOFA feed over the network, which is
 why extension queries get their own, longer timeout.
+
+Bootstrap token status is read from `profiles status -type bootstraptoken` by
+the word after each phrase (`escrowed to server:` and `supported on server:`),
+giving `Escrowed`, `Not Escrowed`, `Not Supported` or `Requires MDM Enrollment`.
 
 Platform SSO is deliberately *not* collected here — it is an identity concern and
 lives in the identity module, where it is not stuck behind these slower probes.
@@ -298,7 +350,7 @@ lives in the identity module, where it is not stuck behind these slower probes.
     "fileVault": { "enabled": true, "status": "Enabled" },
     "fileVaultUsers": [{ "username": "localadmin" }],
     "secureToken": { "enabled": true },
-    "bootstrapToken": { "escrowed": true },
+    "bootstrapToken": { "escrowed": true, "status": "Escrowed", "supported": true, "isAppleSilicon": true },
     "xprotect": { "version": "5290" },
     "ssh": { "remoteLoginEnabled": false },
     "secureBoot": { "policy": "full" },
@@ -332,7 +384,9 @@ Local accounts, groups, sessions and directory state.
 deliberately skipped because it carries no admin status or SSH access. Local
 users with UID between 500 and 65533 are enumerated, and each is read for
 `UniqueID`, `PrimaryGroupID`, `RealName`, `NFSHomeDirectory`, `UserShell` and
-`GeneratedUID`, plus admin, SSH and Screen Sharing group membership. Sessions
+`GeneratedUID`, plus admin, SSH and Screen Sharing group membership. Each user
+object is emitted by `jq` and the array assembled with `jq -s`, so a name or
+hint containing a quote or backslash cannot invalidate the list. Sessions
 come from osquery `logged_in_users` and login history from `last`/`wtmp`.
 Linked Apple ID is read from `MobileMeAccounts`, Platform SSO from
 `/usr/bin/app-sso`, and auto-login from
@@ -349,7 +403,7 @@ Linked Apple ID is read from `MobileMeAccounts`, Platform SSO from
         "gid": 20,
         "homeDirectory": "/Users/jdoe",
         "shell": "/bin/zsh",
-        "uuid": "9A0C4E71-77B2-4C15-8D31-B4E6F0A2C983",
+        "uuid": "00000000-0000-0000-0000-000000000501",
         "isAdmin": false,
         "sshAccess": false,
         "screenSharingAccess": false,
@@ -390,12 +444,17 @@ else is `User`.
 
 **Usage accounting.** `applicationUsage` describes the current window;
 `dailyUsageHistory` is per-day, per-app increments and is produced *only* when
-the data came from the watcher — the polling fallback has no watermark, so
+the data came from the watcher (`captureMethod: SQLiteWatcher`); the `ProcessPolling` fallback has no watermark, so
 anything it reported would be double-counted next cycle. Each session carries a
 watermark of the seconds already accepted by the server, so a still-running app
 contributes only its increment. A launch is counted once, on the day it
-happened, the first time its session is reported. Sessions are retired only
-after the API confirms delivery.
+happened, the first time its session is reported. A session for an app that is
+still open across a watcher restart (a reboot or a client upgrade) is carried
+over with its id and watermark, so it is not counted as a second launch. A
+session is matched to a running process by PID, bundle path and start time,
+since PIDs are reused. Before sending, each increment is put back in physical
+order: foreground is capped at the session's total, and active at foreground.
+Sessions are retired only after the API confirms delivery.
 
 ```json
 {
@@ -417,8 +476,9 @@ after the API confirms delivery.
     "runningProcesses": [{ "name": "Safari", "pid": 4211, "uid": 501 }],
     "startupPrograms": [],
     "applicationUsage": {
-      "status": "ok",
-      "captureMethod": "watcher",
+      "isCaptureEnabled": true,
+      "status": "complete",
+      "captureMethod": "SQLiteWatcher",
       "generatedAt": "2026-01-15T09:30:50Z",
       "windowStart": "2026-01-15T00:00:00Z",
       "windowEnd": "2026-01-15T09:30:50Z",
@@ -458,23 +518,58 @@ after the API confirms delivery.
 
 Managed software state: Munki, Homebrew and the OS installer history.
 
+Eight steps: `install_history`, `homebrew_packages`, `munki_log`,
+`munki_info`, `munki_installs`, `pending_updates`, `catalog_metadata` and
+`manifest_catalogs`.
+
 **Sources.** osquery `package_install_history` and `homebrew_packages`; Munki's
 `ManagedInstallReport.plist`, its `ManagedSoftwareUpdate.log` run log, its
-manifest and catalogs. Newer Munki builds write structured session reports; when
-those are present they replace the log slicing and the regex attribution of
-messages to items, and the legacy plist path is left alone.
+manifest and catalogs.
 
-Per-item warnings and errors are matched back to the item they belong to by
-pattern-matching Munki's message text, and items are enriched with `category`
-and `developer` from the catalog. `munki.status` is derived: `Error` if there
-are errors, else `Warning` if there are warnings, else `Active` if the last run
-succeeded, else `Inactive`.
+Items are enriched with `category` and `developer` from the catalogs in
+`/Library/Managed Installs/catalogs`. A catalog is parsed as a plist and, when
+that fails, as YAML, so repos that serve YAML catalogs are enriched too.
+`REPORTMATE_CATALOGS_DIR` overrides the directory for testing.
+
+**Structured session reports.** When Munki writes `reports/sessions.json` under
+`/Library/Managed Installs`, the module reads it with `reports/items.json`, the
+latest finished session under `logs/YYYY-MM-DD/HHMM[_n]/` (skipping one still
+marked running), that session's `events.jsonl` (falling back to
+`reports/events.json`), and `reports/run.log`. These are the same layout and
+field names the Windows client reads from Cimian. The `munki` object then gains
+`sessions`, `events`, `totalSessions`, `sessionId`, `runType`,
+`durationSeconds`, `lastSessionStatus`, `warningItems` and `errorItems`, and each
+item gains the Windows field names (`currentStatus`, `mappedStatus`,
+`latestVersion`, `lastSeenInSession`, `lastAttemptTime`, `lastAttemptStatus`,
+`lastUpdate`, `failureCount`, `warningCount`, `actionPerformed`), with
+`lastError` and `lastWarning` taken by exact item name. Without the reports, the
+legacy plist path runs and messages are attributed to items by pattern-matching
+Munki's message text.
+
+**Install-loop guard.** Every item carries its install-loop state as both
+`hasInstallLoop` and `installLoopDetected`, `false` when Munki did not flag it.
+An item the guard is holding also carries `statusReasonCode`, `statusReason`,
+`warningMessages` (the loop line, then its cause) and both lines joined in
+`lastWarning`.
+
+**Transient downloads.** A download that failed because the connection dropped,
+timed out, went offline, or could not reach or resolve the server is not an
+install failure: the item keeps its pending status and the message goes to
+`lastWarning` and `pendingReason` instead of `lastError`. An item counts as
+transient when Munki's `download_error_is_transient` flag says so, or when its
+`Download failed:` message matches one of those conditions. Anything else, such
+as a TLS failure or insufficient disk space, stays an error.
+
+`munki.status` is derived: `Error` if there are errors, else `Warning` if there
+are warnings, else `Active` if the last run succeeded, else `Inactive`.
 
 `runLog` is carried at the top level under the same key the Windows client uses
 for Cimian, so the dashboard reads both platforms the same way.
 
 This module is what the Munki postflight collects, and its results also drive
-per-item events in the payload's `events` array.
+per-item events in the payload's `events` array (see [[Architecture]]).
+`newlyRemovedItems` lists what the run removed, and the removal event sends the
+full list as `removed_items` with `action: remove`.
 
 ```json
 {
@@ -526,6 +621,8 @@ per-item events in the payload's `events` array.
           "lastError": "",
           "lastWarning": "",
           "pendingReason": "",
+          "hasInstallLoop": false,
+          "installLoopDetected": false,
           "category": "Productivity",
           "developer": "Example Ltd"
         }
@@ -562,11 +659,31 @@ a management payload that never arrives leaves the server showing the device's
 previous record, so a re-enrolled Mac would report its old MDM provider
 indefinitely.
 
-`logs` is a file-system survey of the management-tool log roots
-(`/Library/Managed <Tool>/logs`, the MDM agent's own log location, and
-`/var/log/install.log`), reporting file inventories, error and warning counts,
-capped tails and each tool's version read from its package receipt or bundle.
-The Windows client emits the same shape under `management.logs`.
+Every one of the nine steps (`mdm_status`, `mdm_info`, `mdm_certificate`,
+`ade_config`, `device_ids`, `remote_mgmt`, `profiles`, `managed_policies` and
+`managed_logs`) is isolated, as described above.
+
+**Log survey.** `logs` is a file-system survey of the management-tool log
+roots, in the same shape the Windows client sends under `management.logs`:
+
+- Every `/Library/Managed*` directory with a `logs` (or `Logs`) subdirectory,
+  up to 20 roots. The tool key is the directory name after `Managed`, lowercased
+  (`Managed Installs` is `installs`, `Managed Reports` is `reports`).
+- The MDM agent's logs, reported with tool `mdm`: Intune's
+  `IntuneMDMDaemon *.log` files under `/Library/Logs/Microsoft/Intune`, or
+  `/var/log/jamf.log`. Only the first one present is reported.
+- The OS installer log, `/var/log/install.log` and its rotated copies, reported
+  with tool `installer`.
+
+For each root it reports a `layout` (`flat`, `daily` for `logs/YYYY-MM-DD/`, or
+`sessions` for `logs/YYYY-MM-DD/HHMM[SS][_n]/`), a file inventory of up to 50
+files (the walk stops after 5,000 entries and sets `inventoryTruncated`), the
+latest session summary when the tool writes `session.json`, up to six tails, and
+`errorCount` and `warningCount` from the primary log's tail. The primary tail
+holds up to 2,000 lines or 256 KiB, enough for a whole ordinary run; other tails
+hold 150 lines or 32 KiB. Each root carries the owning tool's `version`, read
+from its package receipt in `/var/db/receipts` or, for the Intune agent, from
+its app bundle.
 
 ```json
 {
@@ -589,7 +706,7 @@ The Windows client emits the same shape under `management.logs`.
       "mdm_provider": "Example MDM"
     },
     "ade_configuration": { "activation_record_present": true },
-    "device_identifiers": { "serial_number": "MB-0001" },
+    "device_identifiers": { "serial_number": "SERIAL123" },
     "remote_management": { "ard_enabled": false },
     "installed_profiles": [
       {
@@ -606,11 +723,20 @@ The Windows client emits the same shape under `management.logs`.
       "platform": "macOS",
       "roots": [
         {
-          "name": "Managed Reports",
           "tool": "reports",
-          "version": "2026.01.15.0930",
-          "errors": 0,
-          "warnings": 0
+          "name": "Managed Reports",
+          "path": "/Library/Managed Reports/logs",
+          "layout": "flat",
+          "fileCount": 4,
+          "totalBytes": 183204,
+          "newestModified": "2026-01-15T09:31:10Z",
+          "inventoryTruncated": false,
+          "files": [],
+          "primaryLog": "reportmate.log",
+          "errorCount": 0,
+          "warningCount": 1,
+          "tails": [],
+          "version": "2026.10.07.2024"
         }
       ]
     }
@@ -622,18 +748,26 @@ The Windows client emits the same shape under `management.logs`.
 
 ## peripherals
 
-Everything attached to the Mac, in one flat set of per-category arrays. This
-module also answers to `displays` and `printers`.
+Everything attached to the Mac, in one flat set of per-category arrays. Displays
+are not collected here; the hardware module reports them.
+
+Ten steps: `usb_devices`, `input_devices`, `audio_devices`,
+`bluetooth_devices`, `camera_devices`, `thunderbolt_devices`, `printers`,
+`scanners`, `external_storage` and `serial_ports`.
 
 **Sources.** osquery `usb_devices`; `system_profiler` for `SPUSBDataType`,
 `SPAudioDataType`, `SPBluetoothDataType`, `SPCameraDataType`,
 `SPThunderboltDataType` and `SPPrintersDataType`; `ioreg` for a single pass over
 the HID registry; and CUPS data for printers.
 
-Input devices are classified from one HID enumeration rather than four separate
-`ioreg`/`system_profiler` scrapes, and are deduplicated on name plus
-vendor/product id — a device is enumerated once per HID collection it publishes,
-so the same keyboard otherwise appears several times.
+Input devices are classified by HID usage from one HID enumeration rather than
+from legacy IOKit class names, and are deduplicated on name plus vendor/product
+id, because a device is enumerated once per HID collection it publishes and the
+same keyboard would otherwise appear several times. Each entry carries the serial
+number the device publishes, whether it is built in (SPI or FIFO transport), and
+its connection type. A pen digitizer is reported under `tablets` as a
+`Graphics Tablet` with `tabletType: "Pen Input"`; the screen of a pen display is
+a display, which the hardware module reports from its EDID.
 
 ```json
 {
@@ -650,10 +784,33 @@ so the same keyboard otherwise appears several times.
       }
     ],
     "inputDevices": {
-      "keyboards": [{ "name": "Apple Internal Keyboard", "type": "Keyboard" }],
+      "keyboards": [
+        {
+          "name": "Apple Internal Keyboard / Trackpad",
+          "vendor": "Apple Inc.",
+          "vendorId": "05AC",
+          "productId": "0343",
+          "serialNumber": "",
+          "isBuiltIn": true,
+          "connectionType": "Built-in",
+          "deviceType": "Keyboard"
+        }
+      ],
       "mice": [],
-      "trackpads": [{ "name": "Apple Internal Trackpad" }],
-      "tablets": []
+      "trackpads": [],
+      "tablets": [
+        {
+          "name": "Example Pen Tablet",
+          "vendor": "Example Ltd",
+          "vendorId": "1234",
+          "productId": "5678",
+          "serialNumber": "SERIAL456",
+          "isBuiltIn": false,
+          "connectionType": "USB",
+          "deviceType": "Graphics Tablet",
+          "tabletType": "Pen Input"
+        }
+      ]
     },
     "audioDevices": [{ "name": "MacBook Pro Speakers" }],
     "bluetoothDevices": [{ "name": "Example Headset", "connected": true }],

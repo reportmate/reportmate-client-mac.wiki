@@ -7,20 +7,27 @@ peripherals — and POSTs it as a single JSON payload to the ReportMate API.
 
 Data comes from osquery (with the macadmins osquery extension) wherever a table
 exists, and from `system_profiler`, `ioreg`, `dscl`, `profiles`, `mdmclient` and
-other command-line tools where it does not. Every module falls back to shell
-collection when osquery is unavailable, so a Mac without osquery still reports.
+other command-line tools where it does not. The client only runs an osquery
+binary that is root-owned and carries osquery's own signature, and every module
+falls back to shell collection when no such binary is available, so a Mac
+without osquery still reports.
 
 Collection is scheduled by LaunchDaemons on staggered intervals, plus a Munki
 postflight hook that reports managed installs immediately after every
-`managedsoftwareupdate` run.
+`managedsoftwareupdate` run. On install, the package sends a check-in so the
+device appears within seconds, then runs a full collection.
+
+The latest release is `2026.10.07.2024`, published as an unsigned
+`ReportMate-2026.10.07.2024.pkg` with a SHA-256 sidecar on the repo's Releases
+page.
 
 ## What ships in the package
 
 | Component | Path | Role |
 |---|---|---|
 | `managedreportsrunner` | `/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/` | CLI collector; must run as root |
-| `ReportMateApp` | same bundle | SwiftUI settings and run GUI |
-| `ReportMateHelper` | same bundle | Privileged XPC helper the GUI uses to run collections and write system preferences |
+| `ReportMateApp` | same bundle | SwiftUI GUI with Prefs, Run and Logs tabs |
+| `ReportMateHelper` | same bundle, started by `com.github.reportmate.helper` | Privileged XPC helper the GUI uses to run collections and write system preferences |
 | `reportmate-appusage` | `/usr/local/reportmate/` | Persistent watcher recording application launches and focus time |
 | `macadmins_extension.ext` | `/usr/local/reportmate/` | Bundled macadmins osquery extension |
 
@@ -34,6 +41,7 @@ postflight hook that reports managed installs immediately after every
 | [[Modules]] | Every collection module, its sources and its output shape |
 | [[Architecture]] | Targets, collection flow, payload format, caching |
 | [[Command Line Reference]] | Every flag on every binary |
+| [[Managed Reports Runner App]] | The GUI and its privileged helper |
 | [[Logging]] | Log files, rotation, verbosity levels |
 | [[Building and Releasing]] | `build.sh`, signing, notarization, CI |
 | [[Troubleshooting]] | Failure modes visible in the code and their fixes |

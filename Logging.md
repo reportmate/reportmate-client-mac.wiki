@@ -11,6 +11,14 @@ Everything lives under `/Library/Managed Reports/logs`.
 | `reportmate-postflight.log` | The Munki postflight wrapper and ReportMate's postflight script | Same rules, implemented in shell |
 | `launchd-com.github.reportmate.<label>.log` | launchd, capturing each daemon's stdout and stderr | Not rotated; truncated at the next client start if over 1 MiB |
 
+The privileged helper writes no file. It logs to the unified log under the
+subsystem `com.github.reportmate.helper`, category `xpc`, including every
+accepted or rejected connection and refused preference write.
+
+```
+log show --last 1h --predicate 'subsystem == "com.github.reportmate.helper"'
+```
+
 Rolled files are named `<stem>-YYYY-MM-DD.log`, dated by the last write of the
 file being rolled — not by the day it was rolled.
 
@@ -45,11 +53,16 @@ unprivileged, for instance — the log falls back to
 ## launchd capture files
 
 `launchd-<label>.log` exists so a crash leaves a trace, not as a log. Nothing
-rotates it, so any file over 1 MiB is truncated at the next client start.
-Earlier releases let these grow indefinitely; the postinstall deletes the
-unrotated files those releases left behind.
+rotates it, so any file over 1 MiB is truncated at the next client start. The
+postinstall also deletes legacy unrotated files such as `reportmate-hourly.log`,
+`reportmate-daily.log` and `munki-postflight.log` (and their `.error.log`
+twins) if they are present.
 
 ## Reading them
+
+The Logs tab of `Managed Reports Runner.app` lists every `.log` file in
+`/Library/Managed Reports/logs` in reverse name order, and colours each line by
+level. The same files can be read from a shell.
 
 The last run of the collector.
 

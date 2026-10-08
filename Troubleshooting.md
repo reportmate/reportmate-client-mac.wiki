@@ -15,9 +15,16 @@ the LaunchDaemons run it.
 sudo defaults read /Library/Preferences/com.github.reportmate ApiUrl
 ```
 
-Remember the precedence — a managed profile beats the system plist, and an
-environment variable beats both. The run banner prints the effective `ApiUrl`
-under `=== FINAL CONFIGURATION ===`.
+Remember the precedence: a profile-forced value beats the system plist, and the
+system plist beats an environment variable. Only `--api-url` on the command line
+beats a profile. The run banner prints the effective `ApiUrl` under
+`=== FINAL CONFIGURATION ===`.
+
+To see whether a profile forces a value, read the managed preferences file.
+
+```
+sudo defaults read "/Library/Managed Preferences/com.github.reportmate"
+```
 
 ## `HTTP error 401` on transmission
 
@@ -51,12 +58,28 @@ its old provider indefinitely. Check `_collection_errors` in the cached
 
 ## Whole groups of Macs appear to reboot at once
 
-Fixed. Boot time is now read from `sysctl kern.boottime` via
-`systemDetails.bootTime`, with a 300-second tolerance for NTP clock corrections.
-The old derivation of `now - uptime` sampled uptime early in the run and `now`
-after every module finished, so the computed boot time slid forward by the
-length of each run and every run looked like a fresh reboot. If you still see
-this, confirm the system module is actually reporting `systemDetails.bootTime`.
+Reboot detection compares the kernel's boot time, read from `sysctl kern.boottime`
+and published at `systemDetails.bootTime`, with the previous run's value, with a
+300-second tolerance for NTP clock corrections. A boot time derived as
+`now - uptime` would slide forward by the length of each run and make every run
+look like a reboot, so the client uses that value only as a fallback. If you see
+this, confirm the system module is reporting `systemDetails.bootTime`; when it is
+missing, the log says `No kernel boot time reported, falling back to
+uptime-derived boot time`.
+
+## Every module reports shell data only, or the log says `No trusted osquery found`
+
+The runner only launches an osquery binary that resolves to a root-owned file in
+a directory chain nobody else can write, and that carries osquery's own
+Developer ID signature. A Homebrew osquery under `/opt/homebrew`, a copy in a
+user-writable folder, or a self-built binary is skipped, and with no trusted
+candidate every module uses its shell fallback. Install the official osquery
+pkg. See [[Architecture]] for the full search order.
+
+A warning that names `osquery extension at <path> failed ownership or signature
+checks` means the same for the macadmins extension. In a signed build the
+extension must also be signed with the runner's Team ID, which `build.sh --sign`
+does to the bundled copy; an upstream copy placed by hand is refused.
 
 ## A module returns nothing and the log says the query timed out
 
@@ -154,14 +177,37 @@ sudo chmod 755 /usr/local/munki/postflight.d/munkireport.sh
 
 ## The cache directory is enormous
 
-It should not be — each run prunes to the 24 newest timestamped directories. If
-you see hundreds, the running client predates that prune; upgrade.
+Each run prunes to the 24 newest timestamped directories. If you see hundreds,
+the client on that Mac does not include the prune; upgrade it.
 
-## GUI cannot save settings
+## GUI cannot save settings or run a collection
 
-Either the key is forced by a configuration profile — the GUI checks
-`CFPreferencesAppValueIsForced` and refuses to overwrite managed keys — or the
-XPC helper rejected the connection. The helper requires the connecting process
-to share its Team ID, or to carry a signing identifier beginning
-`com.github.reportmate` on an unsigned development build. A GUI signed with a
-different identity than the helper will be refused.
+Check these in order:
+
+1. The key is forced by a configuration profile. The GUI shows it locked, and
+   the helper refuses to write or remove it.
+2. The key is not one the Prefs tab edits. The helper writes only those
+   thirteen keys; set the others with `defaults` or a profile.
+3. The helper rejected the connection. It accepts only the app with identifier
+   `com.github.reportmate` signed by the helper's own Team ID, so an unsigned or
+   ad-hoc build, or an app signed with a different identity than the helper, is
+   refused.
+4. The helper daemon is not loaded. Without it the Run tab falls back to a
+   direct, unprivileged run that fails the root check.
+
+The helper logs each decision to the unified log.
+
+```
+log show --last 1h --predicate 'subsystem == "com.github.reportmate.helper"'
+```
+
+## Transmission failed after several attempts
+
+A dropped connection, timeout or HTTP 408, 429 or 5xx is retried up to
+`MaxRetryAttempts` times (default 3) with 1 s and 2 s backoff, and each retry is
+logged as `Transmission attempt N/M failed`. A run that still fails leaves its
+payload in the cache, so it can be re-sent once the API is reachable.
+
+```
+sudo managedreportsrunner --transmit-only
+```
