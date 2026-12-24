@@ -6,18 +6,25 @@ that it accepts.
 
 ## 1. Install the package
 
-Download `ReportMate-<version>.pkg` from the repo's Releases page and install it.
+Deploy a managed login items profile (payload type
+`com.apple.servicemanagement`) for `com.github.reportmate` first. Without that
+approval the daemons wait in System Settings > General > Login Items &
+Extensions and the install fails; on a Mac without MDM, approve them there and
+run the installer again.
+
+Download `ReportMate-<version>-signed.pkg` from the repo's Releases page and
+install it.
 
 ```
-sudo installer -pkg ReportMate-2026.10.07.2024.pkg -target /
+sudo installer -pkg ReportMate-<version>-signed.pkg -target /
 ```
 
-The GitHub release artifact is unsigned and unnotarized. For fleet deployment,
-sign and notarize it with your own Developer ID first — see
-[[Building and Releasing]].
+This package is signed and notarized. The unsigned `ReportMate-<version>.pkg`
+beside it is for pipelines that re-sign with their own Developer ID; releases up
+to `2026.12.09.1604` carry only the unsigned one. See [[Building and Releasing]].
 
 The postinstall script installs osquery 5.21.0 only when the Mac has no osquery
-at all, writes default preferences, loads the LaunchDaemons, and starts a
+at all, writes default preferences, registers the LaunchDaemons, and starts a
 background `--hello` check-in followed by one forced collection of every enabled
 module. With `ApiUrl` and a credential already in place (from a profile or a
 config package), the device appears in the dashboard within seconds of install.
@@ -41,20 +48,23 @@ See [[Configuration]].
 
 ## 3. Grant Full Disk Access
 
-Several modules read TCC-protected locations. Without the grant, the management
-module's osquery queries stall in a TCC check that has no UI to resolve. Deploy
+Several modules read TCC-protected locations; without the grant they return
+incomplete data or osquery queries time out. Deploy
 `ReportMate-FullDiskAccess.mobileconfig` through your MDM after replacing the
 `TEAMID0000` placeholder with your own Team ID. The template is in the repo at
 `Sources/Resources/profiles/` and inside the installed app at
 `/Applications/Utilities/Managed Reports Runner.app/Contents/Resources/profiles/`.
 See [[Installation]] for the extension's entry.
+For the signed release package, the Team ID to use is the one
+`codesign -dv` reports for the installed app.
 
 ## 4. Run a collection by hand
 
-The binary refuses to run as anything other than root.
+The collector refuses to run as anything other than root. The package adds the
+app's `Contents/MacOS` to PATH, so open a new shell after installing.
 
 ```
-sudo /usr/local/bin/managedreportsrunner --run-modules inventory,system -vv
+sudo managedreportsrunner --run-modules inventory,system -vv
 ```
 
 You should see a configuration banner, per-module progress, and

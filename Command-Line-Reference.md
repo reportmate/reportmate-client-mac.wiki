@@ -1,18 +1,26 @@
 # Command Line Reference
 
-Every flag on every shipped binary, taken from the ArgumentParser declarations.
+Every flag of the shipped executable, taken from the ArgumentParser
+declarations.
 
 ## managedreportsrunner
 
-The collector. Installed at
-`/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/managedreportsrunner`,
-with a symlink at `/usr/local/bin/managedreportsrunner` and a forwarding wrapper
-at `/usr/local/reportmate/managedreportsrunner`.
+The app's one executable, at
+`/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/managedreportsrunner`.
+The package adds that folder to PATH through `/etc/paths.d/reportmate`; open a
+new shell after installing. With no arguments it opens the window. `--helper`,
+`--appusage`, `--register-daemons` and `--unregister-daemons` as the first
+argument choose another role; anything else is the collector.
 
-It must run as root. Any other uid gets `ERROR: You must run this as root!` on
-stderr and a failure exit.
+The collector must run as root. Any other uid gets
+`ERROR: You must run this as root!` on stderr and a failure exit.
 
-With no flags it runs every module in `EnabledModules` and transmits.
+With only collector flags, such as `-v`, it runs every module in
+`EnabledModules` and transmits.
+
+`EnabledModules` limits every run. A named module that is not enabled is
+skipped, and `--transmit-only` drops disabled modules from the cached payload.
+Releases up to `2026.12.09.1604` apply it only when no module flag is given.
 
 | Flag | Type | Effect |
 |---|---|---|
@@ -26,6 +34,11 @@ With no flags it runs every module in `EnabledModules` and transmits.
 | `--device-id <id>` | option | Override `DeviceId` |
 | `--api-url <url>` | option | Override `ApiUrl` |
 | `--storage-mode <mode>` | option | Override `StorageMode`: `quick`, `deep` or `auto` |
+| `--random-delay <seconds>` | option | Wait a random time from 0 up to this many seconds before starting. The calendar daemons pass it |
+| `--appusage [options]` | role | Run the application usage watcher (below) |
+| `--helper` | role | Serve the privileged XPC helper; its LaunchDaemon passes this |
+| `--register-daemons` | role | Register the LaunchDaemons with SMAppService, as root. The postinstall runs it |
+| `--unregister-daemons` | role | Remove the registered LaunchDaemons, as root |
 | `--test` | flag | Prints `Configuration test completed` and exits. It does not currently exercise the API |
 | `--info` | flag | Prints `System information gathered` and exits |
 | `--build` | flag | Prints `Build completed` and exits |
@@ -87,11 +100,11 @@ Force the expensive storage walk.
 sudo managedreportsrunner --run-module hardware --storage-mode deep
 ```
 
-## reportmate-appusage
+## Application usage watcher
 
-The application usage watcher, at `/usr/local/reportmate/reportmate-appusage`.
-Normally started by `com.github.reportmate.appusage`; run it by hand only to
-inspect or debug.
+The application usage watcher is `managedreportsrunner --appusage`. Normally
+started by `com.github.reportmate.appusage`; run it by hand only to inspect or
+debug. These flags follow `--appusage`.
 
 | Flag | Default | Effect |
 |---|---|---|
@@ -103,7 +116,7 @@ inspect or debug.
 | `--version` | | Print version |
 
 ```
-sudo /usr/local/reportmate/reportmate-appusage --stats
+sudo managedreportsrunner --appusage --stats
 ```
 
 It handles SIGTERM and SIGINT by exiting cleanly. SIGHUP is caught and logged;
@@ -126,7 +139,7 @@ sudo launchctl kickstart -k system/com.github.reportmate.installs
 Stop a daemon for the rest of the session.
 
 ```
-sudo launchctl bootout system /Library/LaunchDaemons/com.github.reportmate.daily.plist
+sudo launchctl bootout system/com.github.reportmate.daily
 ```
 
 If you ever use `launchctl disable`, remember to `launchctl enable

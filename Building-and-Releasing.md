@@ -138,33 +138,21 @@ does not ship one.
 `Sources/`, `Tests/`, `Package.swift`, `build.sh` or the workflow itself. On a
 `macos-26` runner with Xcode 26 it installs Homebrew bash, runs
 `./build.sh --skip-pkg --skip-zip --skip-dmg`, compiles the app icon with
-`actool` to catch an SDK that cannot build `Assets.car`, and runs `swift test`.
-It does not package or sign.
+`actool` to catch an SDK that cannot build `Assets.car`, runs `swift test` and
+runs `Tests/InstallerTests/munki-postflight.sh`. It does not package or sign.
 
-`.github/workflows/release.yml` runs on `v*` tags, on `YYYY.MM.DD.HHMM` tags, and
-on manual dispatch with an optional version. On `macos-26` with Xcode 26 it
-builds with `--skip-zip --skip-dmg`, checks the pkg name matches
-`ReportMate-YYYY.MM.DD.HHMM.pkg`, writes a SHA-256 sidecar, and publishes both as
-a GitHub release titled `ReportMate <version>` with generated notes. A manual run
-creates the tag at the built commit. Releases are tagged as bare
-`YYYY.MM.DD.HHMM` versions; the latest is `2026.10.07.2024`.
+`.github/workflows/release.yml` runs on `v*`, `pilot-v*` and
+`YYYY.MM.DD.HHMM` tags, and on manual dispatch with an optional version and a
+`publish` switch (off builds, signs and notarizes without publishing). On
+`macos-26` with Xcode 26 it imports the Developer ID certificates and notary key
+from repository secrets, builds the unsigned pkg with `--skip-zip --skip-dmg`,
+runs a second `--skip-build --distribution` pass to sign, notarizes and staples
+the signed pkg, and writes a SHA-256 sidecar for each. It publishes the four
+files as a GitHub release titled `ReportMate <version>`. A `pilot-v*` tag is
+published as a prerelease. A manual run creates the tag at the built commit.
+Releases are tagged as bare `YYYY.MM.DD.HHMM` versions.
 
-**The released pkg is unsigned and unnotarized.** No Apple Developer ID material
-is held in this repository. Sign and notarize the artifact with your own
-identities before deploying it, exactly as the release notes describe:
-
-```
-codesign --force --options runtime --timestamp --sign "Developer ID Application: <Org> (<TeamID>)" "/Applications/Utilities/Managed Reports Runner.app"
-```
-
-```
-productsign --timestamp --sign "Developer ID Installer: <Org> (<TeamID>)" ReportMate-<version>.pkg ReportMate-<version>-signed.pkg
-```
-
-```
-xcrun notarytool submit ReportMate-<version>-signed.pkg --apple-id <apple-id> --team-id <TeamID> --password <app-specific-password> --wait
-```
-
-```
-xcrun stapler staple ReportMate-<version>-signed.pkg
-```
+Each release publishes `ReportMate-<version>-signed.pkg`, signed and notarized,
+for direct install, and an unsigned `ReportMate-<version>.pkg` for pipelines
+that re-sign, each with a SHA-256 sidecar. Releases up to `2026.12.09.1604` carry only
+the unsigned pkg.

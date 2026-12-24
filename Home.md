@@ -18,18 +18,16 @@ postflight hook that reports managed installs immediately after every
 `managedsoftwareupdate` run. On install, the package sends a check-in so the
 device appears within seconds, then runs a full collection.
 
-The latest release is `2026.10.07.2024`, published as an unsigned
-`ReportMate-2026.10.07.2024.pkg` with a SHA-256 sidecar on the repo's Releases
-page.
+Each release publishes `ReportMate-<version>-signed.pkg`, signed and notarized,
+for direct install, and an unsigned `ReportMate-<version>.pkg` for pipelines
+that re-sign, each with a SHA-256 sidecar, on the repo's Releases page. Releases
+up to `2026.12.09.1604` carry only the unsigned pkg.
 
 ## What ships in the package
 
 | Component | Path | Role |
 |---|---|---|
-| `managedreportsrunner` | `/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/` | CLI collector; must run as root |
-| `ReportMateApp` | same bundle | SwiftUI GUI with Prefs, Run and Logs tabs |
-| `ReportMateHelper` | same bundle, started by `com.github.reportmate.helper` | Privileged XPC helper the GUI uses to run collections and write system preferences |
-| `reportmate-appusage` | `/usr/local/reportmate/` | Persistent watcher recording application launches and focus time |
+| `managedreportsrunner` | `/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/` | The only executable: no arguments opens the window, `--helper` is the XPC helper, `--appusage` the usage watcher, anything else the collector |
 | `macadmins_extension.ext` | `/usr/local/reportmate/` | Bundled macadmins osquery extension |
 
 ## Pages
@@ -41,7 +39,7 @@ page.
 | [[Configuration]] | Every preference key, defaults, precedence, MDM profile delivery |
 | [[Modules]] | Every collection module, its sources and its output shape |
 | [[Architecture]] | Targets, collection flow, payload format, caching |
-| [[Command Line Reference]] | Every flag on every binary |
+| [[Command Line Reference]] | Every flag of the executable |
 | [[Managed Reports Runner App]] | The GUI and its privileged helper |
 | [[Logging]] | Log files, rotation, verbosity levels |
 | [[Building and Releasing]] | `build.sh`, signing, notarization, CI |

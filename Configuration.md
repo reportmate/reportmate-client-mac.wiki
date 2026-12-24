@@ -36,18 +36,17 @@ settings can be overridden from the command line (`--api-url`, `--device-id` and
 | `ApiKey` | string | none | Sent as the `X-API-Key` header. Sent alongside the passphrase; the API prefers the key and falls through to the passphrase, so both can coexist during a rollout. |
 | `CollectionInterval` | integer | `3600` | Carried in the configuration but not used to schedule anything. Scheduling is done by the LaunchDaemons. |
 | `LogLevel` | string | `info` | Carried in the configuration. Effective console and file levels are set by `-v` on the command line, not by this key. |
-| `EnabledModules` | array of string | `hardware, system, network, security, applications, management, inventory, identity, peripherals, installs` | Modules run when no `--run-module`/`--run-modules` flag is given. |
+| `EnabledModules` | array of string | `hardware, system, network, security, applications, management, inventory, identity, peripherals, installs` | Limits every run. A named module that is not enabled is skipped, and `--transmit-only` drops disabled modules from the cached payload. Releases up to `2026.12.09.1604` apply it only when no `--run-module`/`--run-modules` flag is given. |
 | `OsqueryPath` | string | `/usr/local/bin/osqueryi` | First osquery candidate tried. See [[Architecture]] for the fallbacks and the trust checks every candidate must pass. |
 | `OsqueryExtensionPath` | string | resolved | Explicit path to the macadmins extension. When unset, the resolution order in [[Architecture]] applies. |
 | `ExtensionEnabled` | boolean | `true` | When false, no extension is loaded and every extension-table query falls back to shell collection. |
-| `UseAltSystemInfo` | boolean | `true` | Carried in the configuration and editable in the GUI. No collection module reads it. |
-| `ValidateSSL` | boolean | `true` | Carried in the configuration and editable in the GUI. The API client does not consult it; certificate validation always follows the system trust settings. |
+| `NetworkQualityEnabled` | boolean | `true` | Run the `networkQuality` bandwidth test with the network module. Not in releases up to `2026.12.09.1604`, which always run it. |
 | `Timeout` | integer | `300` | HTTP request timeout in seconds for API calls. |
 | `CompressPayload` | boolean | `true` | Gzip the check-in body and set `Content-Encoding: gzip`. Set false to put a machine back on uncompressed check-ins without shipping a new client. If the encoder declines, the body is sent uncompressed regardless. |
 | `MaxRetryAttempts` | integer | `3` | Attempts per check-in, counting the first. A transport failure or an HTTP 408, 429, 500, 502, 503 or 504 is resent after 1 s, then 2 s, doubling. Other failures are returned at once. Values below 1 are treated as 1. |
 | `QueryTimeoutSeconds` | number | `30` | Per-query timeout for built-in osquery tables. `osqueryi` is SIGTERMed, then SIGKILLed after a 2 s grace period. |
 | `ExtensionQueryTimeoutSeconds` | number | `60` | Per-query timeout for macadmins extension tables. Higher because the extension path includes a startup sleep plus registration, and some tables do online I/O. |
-| `ModuleTimeoutSeconds` | number | `120` | Per-module budget in the configuration model. The command-line runner's module loop does not enforce it; each module is bounded by its own per-query timeouts instead. |
+| `ModuleTimeoutSeconds` | number | unset | How long one module may run before its processes are ended and it is left out. Unset: 3600 for hardware, 1800 for applications, security and system, 900 for the rest. A set value applies to every module. Releases up to `2026.12.09.1604` do not enforce it. |
 | `StorageMode` | string | `auto` | `quick`, `deep` or `auto`. Controls whether the hardware module runs directory-level storage analysis; see [[Modules]]. |
 
 ## Environment variables
@@ -56,13 +55,15 @@ settings can be overridden from the command line (`--api-url`, `--device-id` and
 |---|---|
 | `REPORTMATE_API_URL` | `ApiUrl` |
 | `REPORTMATE_DEVICE_ID` | `DeviceId` |
-| `REPORTMATE_PASSPHRASE` | `Passphrase` |
-| `REPORTMATE_API_KEY` | `ApiKey` |
 | `REPORTMATE_COLLECTION_INTERVAL` | `CollectionInterval` |
 | `REPORTMATE_LOG_LEVEL` | `LogLevel` |
 | `REPORTMATE_QUERY_TIMEOUT` | `QueryTimeoutSeconds` |
 | `REPORTMATE_EXTENSION_QUERY_TIMEOUT` | `ExtensionQueryTimeoutSeconds` |
 | `REPORTMATE_MODULE_TIMEOUT` | `ModuleTimeoutSeconds` |
+
+The passphrase and API key are read only from the system plist or a
+configuration profile, never from the environment. Server certificates are
+always validated.
 
 There is no environment variable for `EnabledModules`; use the plist, a profile,
 or `--run-modules`. Environment variables sit below the system plist, so a value
@@ -85,7 +86,7 @@ sudo defaults write /Library/Preferences/com.github.reportmate EnabledModules -a
 ```
 
 The postinstall seeds `CollectionInterval`, `LogLevel`, `OsqueryPath`,
-`OsqueryExtensionPath`, `ExtensionEnabled`, `ValidateSSL`, `Timeout` and
+`OsqueryExtensionPath`, `ExtensionEnabled`, `Timeout` and
 `EnabledModules`, plus `ApiUrl` when the package was built with `--api-url`,
 but only where the key is absent, so your values survive upgrades.
 
@@ -149,10 +150,12 @@ and the privileged helper refuses to write or remove it.
 
 ## GUI
 
-`Managed Reports Runner.app` edits `ApiUrl`, `DeviceId`, `Passphrase`,
-`ValidateSSL`, `CollectionInterval`, `LogLevel`, `StorageMode`, `Timeout`,
-`OsqueryPath`, `OsqueryExtensionPath`, `ExtensionEnabled`, `UseAltSystemInfo`
-and `EnabledModules`. Edits auto-save 0.75 s after the last change, written to
-the system plist through the privileged XPC helper. The other keys
-(`ApiKey`, `CompressPayload`, `MaxRetryAttempts` and the timeouts) are set by
-`defaults`, a profile or the environment. See [[Managed Reports Runner App]].
+`Managed Reports Runner.app` edits `ApiUrl`, `DeviceId`, `LogLevel`, `Timeout`,
+`OsqueryPath`, `OsqueryExtensionPath`, `ExtensionEnabled`,
+`NetworkQualityEnabled` and `EnabledModules`, and shows whether a passphrase is
+set. Edits are held until you click Save, which asks for an administrator's name
+and password and writes the changed keys to the system plist through the
+privileged helper. The other keys (`Passphrase`, `ApiKey`, `CollectionInterval`,
+`StorageMode`, `CompressPayload`, `MaxRetryAttempts` and the timeouts) are set
+by `defaults`, a profile or the environment (secrets never from the
+environment). See [[Managed Reports Runner App]].

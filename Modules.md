@@ -78,9 +78,17 @@ Operating system, uptime, kernel, launchd jobs, update state and the macOS
 extension surfaces.
 
 Fifteen steps: `os_info`, `system_details`, `uptime`, `kernel_info`,
-`launch_items`, `launchd_services`, `software_updates`, `pending_updates`,
-`install_history`, `system_config`, `environment`, `login_items`,
-`system_extensions`, `kernel_extensions` and `privileged_helpers`.
+`launch_items`, `launchd_services`, `pending_updates`, `install_history`,
+`system_config`, `environment`, `login_items`, `system_extensions`,
+`kernel_extensions`, `privileged_helpers` and `binaries`.
+
+`binaries` lists server, runtime, database, library and tool binaries (for
+example `nginx`, `python3`, `postgres`, `openssl` and `git`) with path, source,
+version and whether each is running. A binary is only run for its version when
+it and every folder above it are root-owned and not group- or world-writable.
+`updateSearch` says whether the last Apple software update search succeeded,
+from `/Library/Preferences/com.apple.SoftwareUpdate.plist`, and is omitted when
+nothing records it.
 
 **Sources.** osquery `os_version`, `system_info`, `uptime`, `kernel_info`,
 `launchd`, `system_extensions`, `kernel_extensions`, `package_receipts`, and the
@@ -125,7 +133,11 @@ Reboot and OS-update detection read this module's output — see [[Architecture]
     "loginItems": [],
     "systemExtensions": [],
     "kernelExtensions": [],
-    "privilegedHelperTools": []
+    "privilegedHelperTools": [],
+    "binaries": [
+      { "name": "openssl", "category": "library", "path": "/usr/bin/openssl", "source": "os", "version": "3.3.6", "versionSource": "binary" }
+    ],
+    "updateSearch": { "source": "SoftwareUpdate", "status": "succeeded" }
   }
 }
 ```
@@ -261,7 +273,8 @@ failure in the interface step does not sink the module: the system fallback
 still yields the interface list, Wi-Fi typing and the active address.
 
 The network-quality step measures actual throughput and takes 20–30 seconds; it
-runs on every collection of this module. When `networkQuality -s` is the source,
+runs on every collection unless `NetworkQualityEnabled` is false (releases up to
+`2026.12.09.1604` always run it). When `networkQuality -s` is the source,
 throughput values are the Mbps figures it prints, kept as strings, and `rating`
 is the lower of the two responsiveness ratings. On a Mac without the
 `networkQuality` tool the object is `{"error": "Not Available (macOS 12+ required)"}`. If the current SSID is unreadable
@@ -331,12 +344,18 @@ differ from it.
 
 ## security
 
-Twenty-two independent posture probes: `sip_status`, `gatekeeper`, `firewall`,
+Twenty-three independent posture probes: `sip_status`, `gatekeeper`, `firewall`,
 `filevault`, `xprotect`, `ssh_status`, `secure_boot`, `firmware_password`,
 `root_user`, `mrt_status`, `secure_enclave`, `activation_lock`,
 `filevault_users`, `secure_token`, `bootstrap_token`, `authdb`,
 `unpatched_cves`, `security_release`, `remote_management`, `certificates`,
-`endpoint_security` and `edr_products`.
+`endpoint_security`, `edr_products` and `threat_detections`.
+
+`threat_detections` reads XProtect Remediator results from the last 30 days of
+the unified log, and `mdatp threat list`. `detectionSources` records which
+sources were read, and `detections` is sent only when one was. The unpatched CVE
+list is capped at 1000 entries, with the full count in `unpatchedCVEsTotal` and
+`unpatchedCVEsTruncated` set when it was cut.
 
 **Sources.** `csrutil`, `spctl`, `fdesetup`, `socketfilterfw`, `nvram`,
 `systemsetup`, `system_profiler`, `dscl`, `security` and `launchctl` for the
@@ -380,7 +399,11 @@ lives in the identity module, where it is not stuck behind these slower probes.
     },
     "certificates": [],
     "endpointSecurity": [],
-    "edrProducts": []
+    "edrProducts": [],
+    "detectionSources": [{ "source": "XProtectRemediator", "status": "read", "windowDays": 30, "entries": 0 }],
+    "detections": [],
+    "unpatchedCVEsTotal": 1,
+    "unpatchedCVEsTruncated": false
   }
 }
 ```
@@ -654,8 +677,8 @@ MDM enrolment, profiles, managed policies and the estate's log roots.
 `/usr/libexec/mdmclient dumpManagementStatus` for supervision, user enrolment,
 activation-lock policy and organisation details; `profiles -C -v` and
 `system_profiler SPConfigurationProfileDataType` for installed profiles, server
-and check-in URLs and SCEP payloads; and the osquery `managed_policies` table
-for forced preferences.
+and check-in URLs and SCEP payloads; and `/Library/Managed Preferences`
+read directly for forced preferences.
 
 The MDM identity certificate is resolved through the `com.apple.mdm` payload,
 which names its certificate by UUID; that UUID resolves to the ACME, SCEP or
@@ -764,7 +787,8 @@ Ten steps: `usb_devices`, `input_devices`, `audio_devices`,
 `bluetooth_devices`, `camera_devices`, `thunderbolt_devices`, `printers`,
 `scanners`, `external_storage` and `serial_ports`.
 
-**Sources.** osquery `usb_devices`; `system_profiler` for `SPUSBDataType`,
+**Sources.** osquery `usb_devices`; `system_profiler` for `SPUSBHostDataType` (macOS 26 and later;
+releases up to `2026.12.09.1604` read only `SPUSBDataType`) then `SPUSBDataType`,
 `SPAudioDataType`, `SPBluetoothDataType`, `SPCameraDataType`,
 `SPThunderboltDataType` and `SPPrintersDataType`; `ioreg` for a single pass over
 the HID registry; and CUPS data for printers.

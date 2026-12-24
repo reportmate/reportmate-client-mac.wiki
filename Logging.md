@@ -7,7 +7,7 @@ Everything lives under `/Library/Managed Reports/logs`.
 | File | Written by | Rotation |
 |---|---|---|
 | `reportmate.log` | `managedreportsrunner` | Rolled on the first write of a new local day; 30 rolled files kept |
-| `reportmate-appusage.log` | `reportmate-appusage` | Same rules |
+| `reportmate-appusage.log` | `managedreportsrunner --appusage` | Same rules |
 | `reportmate-postflight.log` | The Munki postflight wrapper and ReportMate's postflight script | Same rules, implemented in shell |
 | `launchd-<label>.log` (for example `launchd-com.github.reportmate.hourly.log`) | launchd, capturing each daemon's stdout and stderr | Not rotated; truncated at the next client start if over 1 MiB |
 

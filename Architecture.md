@@ -4,26 +4,28 @@ How the package is put together and what happens during a collection run.
 
 ## Targets
 
-`Package.swift` declares four executables and two libraries.
+`Package.swift` declares one executable, `managedreportsrunner` (the `App`
+target), and the libraries it runs.
 
-| Target | Product | Role |
+| Target | Kind | Role |
 |---|---|---|
-| `ReportMate` | `managedreportsrunner` | CLI collector. Owns configuration, all module processors, osquery integration and the API client |
-| `Watcher` | `reportmate-appusage` | Persistent daemon recording application launches, focus and active time to SQLite |
-| `App` | `ReportMateApp` | SwiftUI settings and run GUI |
-| `Helper` | `ReportMateHelper` | Privileged XPC helper the GUI talks to |
-| `ReportMateXPC` | library | Shared XPC protocol, constants and `HelperPolicy` (who may connect, which arguments and keys the helper accepts) |
+| `App` | executable | Entry point and SwiftUI GUI; the arguments choose the GUI, helper, usage watcher or collector |
+| `ReportMate` | library | Collector. Owns configuration, all module processors, osquery integration and the API client |
+| `Watcher` | library | Records application launches, focus and active time to SQLite |
+| `Helper` | library | Privileged XPC helper the GUI talks to |
+| `ReportMateXPC` | library | Shared XPC protocol, constants, code identity and `HelperPolicy` (which arguments and keys the helper accepts) |
 | `ReportMateLogging` | library | Rolling file log handler and the launchd-capture trimmer |
 
 Dependencies: swift-argument-parser, swift-log, async-http-client, SQLite.swift
-and Yams. Three test targets cover them: `ReportMateTests`, `ReportMateXPCTests`
-and `ReportMateLoggingTests` (see [[Development]]).
+and Yams. Four test targets cover them: `ReportMateTests`, `ReportMateXPCTests`,
+`ReportMateLoggingTests` and `AppTests` (see [[Development]]).
 
 ## Source layout
 
 ```
 Sources/
-  ReportMateClient.swift          CLI entry point, run orchestration, event detection
+  App/AppEntry.swift              Entry point; picks the role from the arguments
+  ReportMateClient.swift          Collector command, run orchestration, event detection
   Core/
     ReportMateCore.swift          Coordinator
     AppVersion.swift              Generated at build time
@@ -32,12 +34,15 @@ Sources/
     Utils/                        SystemUtils, ConsoleFormatter, GzipEncoder, BinaryTrust
   DataCollection/
     DataCollectionService.swift   Module coordination
+    ModuleRunner.swift            Per-module time budget
+    ModuleSelection.swift         Applies EnabledModules
     OSQueryService.swift          osquery + macadmins extension
     NetworkAddressInventory.swift Local and DNS-resolved addresses
     Modules/                      One processor per module, plus EDIDDisplay
     Services/                     ApplicationUsageService, ManagedLogSurvey, MunkiSessionReportReader
   Models/                         DeviceModels and per-module models
   App/  Helper/  Watcher/         GUI, XPC helper, usage watcher
+  ReportMateXPC/                  XPC protocol, HelperPolicy, code identity
   ReportMateLogging/              FileLogHandler, RollingLogFile, LaunchdLogTrimmer
   Resources/                      macadmins extension, PPPC profile
   Generated/                      ModuleVersions.swift, written by build.sh
@@ -45,7 +50,8 @@ Sources/
 
 ## A collection run
 
-1. Refuse to start unless `getuid() == 0`.
+1. Refuse to start unless `getuid() == 0`, then wait out `--random-delay` when
+   given.
 2. Trim oversized `launchd-*.log` capture files, open the rolling log, and
    bootstrap swift-log with a file handler plus a console handler whose level
    comes from `-v`.
@@ -53,10 +59,12 @@ Sources/
    the system plist, profile-forced keys and CLI overrides (see
    [[Configuration]]).
 4. Decide the module list: none for `--hello`, else `--run-module`, else
-   `--run-modules`, else `EnabledModules`.
+   `--run-modules`, else `EnabledModules`. Named modules not in
+   `EnabledModules` are skipped (releases up to `2026.12.09.1604` run them).
 5. For each module in order, construct its processor and call `collectData()`,
-   collecting the result under the module's name. A module that throws is logged
-   and skipped; the run continues.
+   collecting the result under the module's name. A module that throws, or
+   exceeds its time budget (`ModuleTimeoutSeconds`; not enforced in releases up
+   to `2026.12.09.1604`), is logged and skipped; the run continues.
 6. Read serial, OS version, model and architecture for the payload metadata. The
    device id is `DeviceId` when set, otherwise a stable UUID derived by SHA-256
    from the serial.
@@ -246,26 +254,27 @@ otherwise returned as `{"output": "…"}`.
 
 ## GUI and privileged helper
 
-`ReportMateApp` is a SwiftUI app with Prefs, Run and Logs tabs. It reads the
-system plist directly (rather than through `cfprefsd`, so it sees the same values
-the daemons do) and sends every privileged action to `ReportMateHelper` over XPC
+The window is a SwiftUI app with Prefs, Run and Logs tabs. It reads the system
+plist directly (rather than through `cfprefsd`, so it sees the same values the
+daemons do) and sends every privileged action over XPC to the same executable
+running with `--helper`,
 on the Mach service `com.github.reportmate.helper`. The helper runs as root under
 its own LaunchDaemon.
 
-The helper only serves the Managed Reports Runner app signed by its own Team ID:
-each connection gets the code requirement
-`anchor apple generic and identifier "com.github.reportmate" and certificate leaf[subject.OU] = "<helper Team ID>"`,
-checked by the system on every message. An unsigned or ad-hoc helper has no Team
-ID and rejects every connection. It runs the CLI only with `-v`, `-vv`, `-vvv`
+Only this app's own signed executable may connect: the helper applies its own
+designated requirement to each connection, checked by the system on every
+message. An unsigned or ad-hoc build has no Team ID and rejects every
+connection. It runs the CLI only with `-v`, `-vv`, `-vvv`
 and `--run-modules <list>`, and only when the CLI and every folder above it are
 real, root-owned and not writable by anyone but root (group write is tolerated
 for `wheel` and `admin`). It writes only the preference keys the Prefs tab edits,
-and never one a configuration profile manages. Details are on
+every write needs administrator authorization, and it never writes one a
+configuration profile manages. Details are on
 [[Managed Reports Runner App]].
 
 ## Application usage watcher
 
-`reportmate-appusage` runs continuously under launchd with `KeepAlive`,
+`managedreportsrunner --appusage` runs continuously under launchd with `KeepAlive`,
 subscribing to NSWorkspace launch and termination notifications and ticking
 periodically to attribute foreground and active time. It writes to
 `/Library/Managed Reports/appusage.sqlite` (WAL mode), one row per session with

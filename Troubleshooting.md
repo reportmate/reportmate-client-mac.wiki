@@ -36,12 +36,9 @@ and rerun.
 
 ## The management module reports nothing, or the run stalls in it
 
-The osquery `managed_policies` table reads TCC-protected plists under
-`/Library/Managed Preferences/`. Without Full Disk Access, `osqueryi` hangs in a
-TCC check with no UI to resolve, and the query eventually hits its timeout. The
-macadmins extension has the same problem: it runs as its own process with its
-own TCC identity, and without an independent grant it hangs in a sandbox check
-while `osqueryi` blocks on its socket.
+The macadmins extension runs as its own process with its own TCC identity.
+Without an independent Full Disk Access grant it hangs in a sandbox check while
+`osqueryi` blocks on its socket, and the query eventually hits its timeout.
 
 Deploy `ReportMate-FullDiskAccess.mobileconfig` with your Team ID substituted
 for `TEAMID0000`. Grants for `io.osquery.agent` and `macadmins_extension` are
@@ -110,7 +107,8 @@ real value.
 ## Collections are slow
 
 The network module's throughput test measures actual bandwidth and takes 20–30
-seconds every time that module runs. The hardware module's deep storage analysis
+seconds every time that module runs, unless `NetworkQualityEnabled` is false
+(releases up to `2026.12.09.1604` always run it). The hardware module's deep storage analysis
 walks the root volume with `du`. The hourly daemon already passes
 `--storage-mode quick`; if you are running the module by hand, pass it too.
 
@@ -146,8 +144,11 @@ if you disabled a daemon manually, re-enable it the same way.
 sudo launchctl enable system/com.github.reportmate.hourly
 ```
 
-Watch for `WARNING: failed to load <label>` in the install log — a daemon that
-silently fails to load is a module that silently stops being collected.
+Watch for `ERROR: ReportMate LaunchDaemons require Login Items approval` or
+`ERROR: Required ReportMate LaunchDaemons are unavailable: ...` in the install
+log. For the first, approve the daemons with a managed login items profile and
+install again. A daemon that does not load is a module that silently stops being
+collected.
 
 ## Munki runs but installs data never updates
 
@@ -174,7 +175,9 @@ anything that is not.
 
 The postinstall moves an existing postflight into `postflight.d/` under a name
 matching what it looked like (`munkireport.sh`, `sal.sh`, `original.sh`) and
-runs it from there in name order. Confirm it is present and executable.
+runs it from there in name order. A postflight that already runs
+`postflight.d/` itself is left in place. Confirm the moved script is present and
+executable.
 
 ```
 sudo chmod 755 /usr/local/munki/postflight.d/munkireport.sh
@@ -192,12 +195,12 @@ Check these in order:
 1. The key is forced by a configuration profile. The GUI shows it locked, and
    the helper refuses to write or remove it.
 2. The key is not one the Prefs tab edits. The helper writes only those
-   thirteen keys; set the others with `defaults` or a profile.
-3. The helper rejected the connection. It accepts only the app with identifier
-   `com.github.reportmate` signed by the helper's own Team ID, so an unsigned or
-   ad-hoc build, or an app signed with a different identity than the helper, is
-   refused.
-4. The helper daemon is not loaded. Without it the Run tab falls back to a
+   eleven keys (`CollectionInterval` and `StorageMode` are writable but have no
+   control); set the others with `defaults` or a profile.
+3. The helper rejected the connection. Only this app's own signed executable may
+   connect, so an unsigned or ad-hoc build is refused.
+4. Administrator authorization was not given. Every preference write needs it.
+5. The helper daemon is not loaded. Without it the Run tab falls back to a
    direct, unprivileged run that fails the root check.
 
 The helper logs each decision to the unified log.

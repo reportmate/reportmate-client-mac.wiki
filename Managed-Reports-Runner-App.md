@@ -1,31 +1,39 @@
 # Managed Reports Runner App
 
 `/Applications/Utilities/Managed Reports Runner.app` is the GUI for the client.
-Its main executable is `ReportMateApp` (bundle id `com.github.reportmate`), and
-it does every privileged action through `ReportMateHelper`, a root LaunchDaemon
-the package installs. Standard users can open it, see the settings, start a
-collection and read the logs without an administrator password.
+It runs the bundle's one executable, `managedreportsrunner` (bundle id
+`com.github.reportmate`), and does every privileged action through the same
+executable started with `--helper` as a root LaunchDaemon. Standard users can
+open it, start a collection and read the logs; saving a setting needs an
+administrator.
 
 The window has three toolbar tabs: Prefs, Run and Logs.
 
 ## Prefs
 
-Prefs edits the settings in `/Library/Preferences/com.github.reportmate.plist`:
-`ApiUrl`, `DeviceId`, `Passphrase`, `ValidateSSL`, `CollectionInterval`,
-`LogLevel`, `StorageMode`, `Timeout`, `OsqueryPath`, `OsqueryExtensionPath`,
-`ExtensionEnabled`, `UseAltSystemInfo` and `EnabledModules`.
+Prefs edits `ApiUrl`, `DeviceId`, `LogLevel`, `Timeout`, `OsqueryPath`,
+`OsqueryExtensionPath`, `ExtensionEnabled`, `NetworkQualityEnabled` and
+`EnabledModules` in `/Library/Preferences/com.github.reportmate.plist`, and
+shows whether a passphrase is set. `NetworkQualityEnabled` is not in releases up
+to `2026.12.09.1604`.
 
 - Values are read straight from the plist file rather than through `cfprefsd`,
   so the window shows what the daemons see.
-- Edits save automatically 0.75 s after the last change. Clearing a text field
-  removes the key.
-- A key a configuration profile forces shows the forced value with a lock and
-  cannot be edited. A forced `EnabledModules` locks the module cards and shows
-  `Managed by MDM`.
+- Edits are held until you click Save (Cmd-S; Revert discards them). Save asks
+  for an administrator's name and password and writes the changed keys through
+  the helper. Clearing the API URL, Device ID or a path field removes the key.
+- A key a configuration profile forces shows the forced value, disabled, and
+  cannot be edited; a banner under the header says why. A forced
+  `EnabledModules` disables the module cards. When a profile manages every
+  editable setting there is no Save button.
 
-The other runner settings (`ApiKey`, `CompressPayload`, `MaxRetryAttempts` and
-the timeouts) are not in the window; set them with `defaults`, a profile or the
-environment. See [[Configuration]].
+A read-only Services card below the settings lists the ReportMate launchd jobs
+and their state.
+
+The other runner settings (`Passphrase`, `ApiKey`, `CollectionInterval`,
+`StorageMode`, `CompressPayload`, `MaxRetryAttempts` and the timeouts) have no
+control in the window; set them with `defaults`, a profile or the environment
+(secrets never from the environment). See [[Configuration]].
 
 ## Run
 
@@ -51,27 +59,30 @@ folder holds no logs yet, it says so instead of showing an empty pane. See
 
 | Item | Value |
 |---|---|
-| Binary | `.../Managed Reports Runner.app/Contents/MacOS/ReportMateHelper` |
-| LaunchDaemon | `/Library/LaunchDaemons/com.github.reportmate.helper.plist` |
+| Binary | `.../Managed Reports Runner.app/Contents/MacOS/managedreportsrunner --helper` |
+| LaunchDaemon | `Contents/Library/LaunchDaemons/com.github.reportmate.helper.plist`, registered with SMAppService |
 | Mach service | `com.github.reportmate.helper` |
 | Logs | Unified log, subsystem `com.github.reportmate.helper` |
 
 launchd starts the helper on demand when the app connects. It enforces four
 rules, defined in `HelperPolicy` and covered by unit tests:
 
-1. **Who may connect.** Only the app with signing identifier
-   `com.github.reportmate`, signed by the helper's own Team ID. The requirement
-   is checked by the system on every message, so a recycled PID cannot
-   impersonate the app. An unsigned or ad-hoc signed helper has no Team ID and
-   rejects every connection, so the GUI needs a signed build.
+1. **Who may connect.** Only this app's own signed executable: the helper
+   applies its own designated requirement to each connection, and the system
+   checks it on every message, so a recycled PID cannot impersonate the app. An
+   unsigned or ad-hoc build has no Team ID and rejects every connection, so the
+   GUI needs a signed build.
 2. **What it runs.** The CLI at
    `/Applications/Utilities/Managed Reports Runner.app/Contents/MacOS/managedreportsrunner`,
    only with `-v`, `-vv`, `-vvv` and `--run-modules` followed by a list of
-   lowercase module names. It refuses to run the CLI unless the binary and every
+   lowercase module names, and at least one of these arguments is required. It
+   refuses to run the CLI unless the binary and every
    folder above it are real directories, owned by root and not writable by
    anyone else (group write is tolerated for `wheel` and `admin`).
-3. **What it writes.** Only the thirteen keys Prefs edits, only in the
-   `com.github.reportmate` domain, at system level.
+3. **What it writes.** Only eleven keys (`CollectionInterval` and
+   `StorageMode` are writable but have no control), only in the
+   `com.github.reportmate` domain, at system level. Every preference write needs
+   administrator authorization.
 4. **What it leaves alone.** A key a configuration profile manages is never
    written or removed. The helper checks both `CFPreferencesAppValueIsForced`
    and the file `/Library/Managed Preferences/com.github.reportmate.plist`

@@ -43,13 +43,14 @@ swift test
 swift build --configuration release
 ```
 
-Three test targets run under `swift test`:
+Four test targets run under `swift test`:
 
 | Target | Covers |
 |---|---|
 | `ReportMateTests` | Configuration precedence, EDID decoding, DNS-correlated address inventory, osquery binary resolution, the process launch guard, and transmission retry |
 | `ReportMateXPCTests` | `HelperPolicy` (client requirement, allowed arguments, writable keys, trusted paths) and log-line level classification |
 | `ReportMateLoggingTests` | The rolling log file and the launchd capture trimmer |
+| `AppTests` | Launch-mode selection, launchd service descriptions, registration retry, settings save logic |
 
 The module processors as a whole are exercised by running the binary against a
 real machine.
@@ -74,10 +75,12 @@ sudo .build/release/managedreportsrunner --collect-only -vvv
 through the cache directory.
 
 Point a dev build at a dev API. Environment variables rank below the system
-plist and any profile, so this only takes effect where neither sets the key:
+plist and any profile, so this only takes effect where neither sets the key.
+Set `Passphrase` in the system plist or a profile; it is never read from the
+environment.
 
 ```
-sudo REPORTMATE_API_URL="https://reportmate.example.com" REPORTMATE_PASSPHRASE="dev" .build/release/managedreportsrunner --run-modules inventory,system
+sudo REPORTMATE_API_URL="https://reportmate.example.com" .build/release/managedreportsrunner --run-modules inventory,system
 ```
 
 For a one-off override that beats everything, use `--api-url` instead.
@@ -115,7 +118,8 @@ processing in shell fallbacks, called through `BashService`.
 5. Add it to the default `EnabledModules` in `ReportMateConfiguration`, to the
    appropriate LaunchDaemon's `--run-modules` list in `build.sh`, to the
    `MODULE_FILES` map in `build.sh` so it gets a per-module version, and to
-   `ModuleDefinition` so the GUI lists it.
+   `ModuleDefinition` so the GUI lists it. Add it to
+   `ModuleSelection.knownModules` too, or `EnabledModules` cannot switch it off.
 
 Keep the output shape aligned with the Windows client where the dashboard reads
 both — the payload deliberately mirrors `reportmate-client-win`.
@@ -142,6 +146,8 @@ as sibling directories. `/.worktrees/` is gitignored.
 
 A push or PR to `main` touching `Sources/`, `Tests/`, `Package.swift`,
 `build.sh` or the CI workflow runs a release compile on `macos-26` with Xcode 26,
-compiles the app icon, and runs `swift test`. It does not package. Tagging
-triggers the release workflow, which builds and publishes an unsigned pkg; see
+compiles the app icon, runs `swift test` and runs
+`Tests/InstallerTests/munki-postflight.sh`. It does not package. Tagging
+triggers the release workflow, which publishes a signed and notarized pkg and
+an unsigned one; see
 [[Building and Releasing]].
