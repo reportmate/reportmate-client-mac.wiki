@@ -27,6 +27,10 @@ to `2026.12.09.1604`.
   `EnabledModules` disables the module cards. When a profile manages every
   editable setting there is no Save button.
 
+The Collection Schedules card reads the job plists bundled in the app: each job's timing and modules,
+without the modules `EnabledModules` turns off. Releases up to `2026.12.09.1604` show a fixed list
+there that does not match what the jobs run.
+
 A read-only Services card below the settings lists the ReportMate launchd jobs
 and their state.
 
